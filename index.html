@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #111;
+            color: white;
+            display: grid;
+            place-items: center;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        canvas {
+            background-color: #222;
+            border-radius: 15px;
+        }
+
+        .hint {
+            position: fixed;
+            top: 150px;
+            font-size: 20px;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .hint p {
+            font-size: 15px;
+        }
+    </style>
+</head>
+
+<body>
+    <canvas width="640" height="420"></canvas>
+    <div class="hint">
+        <div>조작: 좌우 방향키 또는 마우스</div>
+        <p>Space누르면 일시정지 됩니다</p>
+    </div>
+    <script>
+        const canvas = document.querySelector('canvas')
+        const ctx = canvas.getContext('2d')
+
+        const w = canvas.width, h = canvas.height
+
+        // 공
+        let ballX = w / 2, ballY = h - 60, ballR = 8;
+        let ballDx = 3, ballDy = -3;
+
+        // 패들
+        let paddleW = 90, paddleH = 12
+        let paddleX = (w - paddleW) / 2
+        let paddleY = h - 30;
+        let paddleDx = 3;
+
+        // 벽돌
+        let blockR = 5, blockC = 9;
+        let blockW = 60, blockH = 18;
+        let blockGap = 8;
+        let offTop = 50, offLeft = 20;
+
+        // 기타
+        let score = 0;
+        let paused = false                    // 스페이스바 누르면 정지되는 애
+        let isLeft = false, isRight = false   // 방향키 눌려있는지 확인하는 애
+
+        // 벽돌 생성 (1 = 살아잇음) : 2차원 배열
+        let blocks = [];
+        for (let r = 0; r < blockR; r++) {
+            blocks[r] = [];
+            for (let c = 0; c < blockC; c++) {
+                blocks[r][c] = 1;
+            }
+        }
+
+        // 공, 패들, 점수, 벽돌 위치 원래대로
+        function reset() {
+            ballX = w / 2, ballY = h - 60
+            ballDx = 3, ballDy = -3
+
+            paddleX = (w - paddleW) / 2
+
+            score = 0;
+
+            for (let r = 0; r < blockR; r++) {
+                for (let c = 0; c < blockC; c++) {
+                    blocks[r][c] = 1;
+                }
+            }
+        }
+
+        // 키보드 입력으로 패들 이동
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'ArrowLeft') isLeft = true;
+            if (e.code === 'ArrowRight') isRight = true;
+            if (e.code === 'Space') {           // 다시 누를 때까지 반대 상황 가지고잇기
+                paused = !paused;
+                e.preventDefault()
+            }
+
+        })
+
+        document.addEventListener('keyup', (e) => {
+            if (e.code === 'ArrowLeft') isLeft = false;
+            if (e.code === 'ArrowRight') isRight = false;
+        })
+
+        // 마우스로 패들 이동
+        canvas.addEventListener('mousemove', (e) => {
+            let r = canvas.getBoundingClientRect()
+            let fx = e.clientX - r.left;
+            paddleX = fx - paddleW / 2       // 패들의 가운데에서 내 마우스 따라다님
+
+            // 왼쪽 벽처리
+            if (paddleX < 0) { paddleX = 0 }
+
+            // 오른쪽 벽처리
+            if (paddleX > w - paddleW) { paddleX = w - paddleW }
+
+            // paddleX = Math.max(0, Math.min(w-paddleW, paddleX))  끝이 닿엿는지 이렇게도 확인 가능
+        })
+
+        // 원과 사각형 충돌 함수
+        function circleRectHit(cx, cy, cr, rx, ry, rw, rh) {
+            let closestX = Math.max(rx, Math.min(cx, rx + rw))
+            let closestY = Math.max(ry, Math.min(cy, ry + rh))
+            let dx = cx - closestX
+            let dy = cy - closestY
+
+            return (dx * dx + dy * dy) <= cr * cr         // 참이면 충돌 
+        }
+
+        // 공 그리기
+        function drawBall() {
+            ctx.beginPath()
+            ctx.arc(ballX, ballY, ballR, 0, Math.PI * 2)
+            ctx.fillStyle = 'gold'
+            ctx.fill()
+        }
+
+        // 패들 그리기
+        function drawPaddle() {
+            ctx.fillStyle = 'darkgray'
+            ctx.fillRect(paddleX, paddleY, paddleW, paddleH)
+        }
+
+        // 블록 그리기
+        function drawBlock() {
+            for (let r = 0; r < blockR; r++) {
+                for (let c = 0; c < blockC; c++) {
+                    if (!blocks[r][c]) continue   // 없으면 그리지마 
+                    // 블록 그리기
+                    let x = offLeft + c * (blockW + blockGap)   // 하나하나 시작 위치
+                    let y = offTop + r * (blockH + blockGap)
+                    ctx.fillStyle = `hsl( ${(r * 60 + c * 7) % 360}, 80%,  55%)`
+                    ctx.fillRect(x, y, blockW, blockH)
+                }
+            }
+        }
+
+        function drawHUD() {
+            ctx.font = '16px sans-serif'
+            ctx.fillStyle = 'white'
+            ctx.fillText(`SCORE : ${score}`, 15, 25)
+            if (paused) {
+                ctx.font = '30px sans-serif'
+                ctx.fillText('일시정지(press Space)', w / 4, h / 2)
+            }
+        }
+
+        // 벽과 충돌
+        function wallHit() {
+            if (ballX - ballR < 0 || ballX + ballR > w) { ballDx *= -1 }    // 왼쪽벽과 오른쪽벽
+            if (ballY - ballR < 0) { ballDy *= -1 }       // 위쪽벽
+            if (ballY - ballR > h) {                      // 바닥에 부딪힘( 게임오버 )
+                alert('game over')
+                reset();
+            }
+        }
+
+        // 공과 패들 충돌
+        function paddleHit() {
+            if (circleRectHit(ballX, ballY, ballR, paddleX, paddleY, paddleW, paddleH) && ballDy > 0) {
+                ballDy *= -1
+
+                if (ballX < paddleX + paddleW / 3) {       // 패들 왼쪽 1/3에 맞음 -> 왼쪽 대각선으로 가라
+                    ballDx = -4         // 왼쪽으로 4만큼
+                } else if (ballX > paddleX + paddleW * (2 / 3)) {   // 패들의 오른쪽 1/3에 맞음 -> 오른쪽 대각선
+                    ballDx = 4         // 오른쪽으로 4만큼 
+                } else {
+                    ballDx = 0         // 가운데 맞음 -> 수직으로 반사
+                }
+            }
+        }
+
+        // 공과 벽돌 충돌
+        function blockHit() {
+            for (let r = 0; r < blockR; r++) {
+                for (let c = 0; c < blockC; c++) {
+                    if (!blocks[r][c]) continue
+                    let x = offLeft + c * (blockW + blockGap)
+                    let y = offTop + r * (blockH + blockGap)
+
+                    if (circleRectHit(ballX, ballY, ballR, x, y, blockW, blockH)) {
+                        blocks[r][c] = 0;
+                        score += 10;
+                        ballDy *= -1;
+                        if (isclear()) {
+                            alert('CLEAR!! 축하합니다')
+                            reset();
+                        }
+                        return;          // 하나하나씩 처리하고 다시 돌아가게
+                    }
+                }
+            }
+        }
+
+        function isclear() {
+            for (let r = 0; r < blockR; r++) {
+                for (let c = 0; c < blockC; c++) {
+                    if (blocks[r][c]) {
+                        return false
+                    }
+                }
+            }
+            return true;
+        }
+
+        function gameA() {
+            if (!paused) {
+                if (isLeft) paddleX -= paddleDx;
+                if (isRight) paddleX += paddleDx;
+                if (paddleX < 0) paddleX = 0
+                if (paddleX > w - paddleW) paddleX = w - paddleW
+
+                ballX += ballDx;
+                ballY += ballDy;
+
+                wallHit()
+                paddleHit()
+                blockHit()
+            }
+
+            ctx.clearRect(0, 0, w, h)
+
+            drawBall()
+            drawPaddle()
+            drawBlock()
+            drawHUD()
+
+            requestAnimationFrame(gameA)
+        }
+
+        gameA()
+    </script>
+</body>
+
+</html>
